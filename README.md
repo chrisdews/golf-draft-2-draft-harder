@@ -2,6 +2,29 @@ This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next
 
 ## Getting Started
 
+### Full Mocked Draft Journey (Frontend + Python Backend)
+
+This project includes a standalone **FastAPI + SQLite** backend (`backend/`) replacing Firebase Realtime DB from `golf-draft` v1, with snake-draft generation, server-side turn/duplicate validation, live Server-Sent Events (SSE), and league standings.
+
+1. Set up the Python backend (one-time):
+   ```bash
+   python3 -m venv backend/.venv
+   backend/.venv/bin/pip install -r backend/requirements.txt
+   ```
+2. Start the backend (terminal 1, API docs at http://127.0.0.1:8000/docs):
+   ```bash
+   npm run backend
+   ```
+3. Start the Next.js frontend (terminal 2, http://localhost:3000):
+   ```bash
+   npm run dev
+   ```
+4. Use the **mock user switcher** in the top-right navbar (`Chris Dews`, `Alice Fairway`, `Bob Bunker`, `Sam Birdie`) to walk through the full journey: **Create → Join (`masters-demo` is pre-seeded) → Randomise Order → Start Snake Draft → Make Picks → Live Leaderboard & Standings → Reset**.
+
+Run backend tests anytime with `npm run test:backend`.
+
+### Frontend Only
+
 First, run the development server:
 
 ```bash

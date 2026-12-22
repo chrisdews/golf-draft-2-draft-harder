@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "backend": "backend/.venv/bin/uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000",
+    "test:backend": "cd backend && .venv/bin/python -m pytest -v",
     "build": "next build && opennextjs-cloudflare build --skipNextBuild",
     "build:next": "next build",
     "start": "next start",

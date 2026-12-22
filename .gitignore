@@ -37,3 +37,11 @@ next-env.d.ts
 # cloudflare / opennext
 .open-next/
 .wrangler/
+
+# python backend
+backend/.venv/
+backend/*.db
+backend/*.db-wal
+backend/*.db-shm
+__pycache__/
+.pytest_cache/

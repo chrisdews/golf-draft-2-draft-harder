@@ -42,6 +42,27 @@ This repo includes a read-only GitHub Actions PR review setup ([`.github/workflo
 3. *(Optional)* Set a repository variable `GEMINI_MODEL` to override the default model (`gemini-2.5-pro`) without editing files.
 4. *(Optional, enterprise)* Uncomment the Vertex AI / Workload Identity Federation block in `.github/workflows/gemini-review.yml` to route calls through Google Cloud Vertex AI instead of an API key.
 
+## Automated Issue-to-PR Pipeline
+
+You can create GitHub Issues and tag them to have Gemini CLI automatically implement the change, verify lint/typecheck/build, and open a ready-for-review PR:
+
+- [`.github/ISSUE_TEMPLATE/ai-task.yml`](.github/ISSUE_TEMPLATE/ai-task.yml) — structured **AI Task (Auto-PR)** issue form (auto-applies `ai-task`).
+- [`.github/workflows/ai-issue-to-pr.yml`](.github/workflows/ai-issue-to-pr.yml) — runs on `issues: [labeled]` when `ai-ready` is applied (or manually via **Actions → AI Issue to PR → Run workflow**).
+
+### Ticket Lifecycle
+1. Open a new GitHub Issue (using the **AI Task (Auto-PR)** form or a blank issue).
+2. Add the **`ai-ready`** label when you want Gemini to start.
+3. The workflow swaps labels automatically:
+   - `ai-ready` → `ai-in-progress` while Gemini implements and verifies (`npm run lint`, `npx tsc --noEmit`, `npm test --if-present`, `npm run build`).
+   - `ai-in-progress` → `ai-pr-open` once a ready-for-review PR targeting `master` is opened (`Closes #<issue>`).
+   - `ai-in-progress` → `ai-failed` if verification fails or no changes are made (clarify the issue and re-apply `ai-ready` to retry).
+
+### One-time Setup for Auto-PRs
+1. **Merge into `master`:** GitHub only activates Issue Forms and `issues: [labeled]` workflows from the default branch.
+2. **Create the `ai-ready` label** once in GitHub (**Issues → Labels → New label**, name `ai-ready`). The workflow auto-creates the status labels (`ai-task`, `ai-in-progress`, `ai-pr-open`, `ai-failed`) on first run.
+3. **Allow Actions to open PRs:** Under **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**.
+4. **Auto-trigger CI & Gemini PR Review on AI PRs (recommended):** PRs created with the default `GITHUB_TOKEN` do not trigger other workflows. Create a fine-grained Personal Access Token scoped to this repo with **Contents**, **Issues**, and **Pull requests** set to *Read and write*, and save it as a repository secret named `AI_PR_TOKEN`.
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.

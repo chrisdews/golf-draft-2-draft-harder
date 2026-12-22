@@ -2,8 +2,7 @@ name: Gemini PR Review
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review]
-    # Add `synchronize` above if you also want automatic re-reviews on every push.
+    types: [opened, reopened, ready_for_review, synchronize]
   issue_comment:
     types: [created]
 

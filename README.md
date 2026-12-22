@@ -46,8 +46,8 @@ This repo includes a read-only GitHub Actions PR review setup ([`.github/workflo
 
 You can create GitHub Issues and tag them to have Gemini CLI automatically implement the change, verify lint/typecheck/build, and open a ready-for-review PR:
 
-- [`.github/ISSUE_TEMPLATE/ai-task.yml`](.github/ISSUE_TEMPLATE/ai-task.yml) — structured **AI Task (Auto-PR)** issue form (auto-applies `ai-task`).
-- [`.github/workflows/ai-issue-to-pr.yml`](.github/workflows/ai-issue-to-pr.yml) — runs on `issues: [labeled]` when `ai-ready` is applied (or manually via **Actions → AI Issue to PR → Run workflow**).
+- [`.github/workflows/ai-issue-to-pr.yml`](.github/workflows/ai-issue-to-pr.yml) — thin caller importing the shared reusable workflow from [`chrisdews/ci-workflows`](https://github.com/chrisdews/ci-workflows/blob/main/.github/workflows/ai-issue-to-pr.yml) (triggers when `ai-ready` is applied, or manually via **Actions → AI Issue to PR → Run workflow**).
+- **AI Task (Auto-PR) Issue Form** — inherited automatically from [`chrisdews/.github`](https://github.com/chrisdews/.github) so any repo under `chrisdews` gets the ticket form without duplicating files.
 
 ### Ticket Lifecycle
 1. Open a new GitHub Issue (using the **AI Task (Auto-PR)** form or a blank issue).

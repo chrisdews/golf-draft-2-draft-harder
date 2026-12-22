@@ -27,6 +27,21 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js/) - your feedback and contributions are welcome!
 
+## AI PR Review (Google AI / Gemini)
+
+This repo includes a read-only GitHub Actions PR review setup ([`.github/workflows/gemini-review.yml`](.github/workflows/gemini-review.yml)) powered by [`google-github-actions/run-gemini-cli`](https://github.com/google-github-actions/run-gemini-cli):
+
+- **Triggers:** Opening, reopening, or marking a PR ready for review (drafts are ignored). Comment `@gemini-review` on a PR to pull it into a thread (read-only suggestions only).
+- **Read-only by design:** Uses `contents: read` / `pull-requests: write` with `persist-credentials: false` — it can comment, never push.
+- **Review rules:** Edit [`review.md`](review.md) on the default branch. Reviews always read `review.md`, [`.github/gemini/config.json`](.github/gemini/config.json), and [`.github/gemini/prompts/review.md`](.github/gemini/prompts/review.md) from the PR's **target (base) branch**.
+- **Branch-based config:** Branches named `<TICKET>-<slug>` can override `model` and `prompt` under `teams` in `.github/gemini/config.json`.
+
+### One-time GitHub Setup
+1. Create a Gemini API key in Google AI Studio.
+2. Add it in GitHub under **Settings → Secrets and variables → Actions → Repository secrets** as `GEMINI_API_KEY`.
+3. *(Optional)* Set a repository variable `GEMINI_MODEL` to override the default model (`gemini-2.5-pro`) without editing files.
+4. *(Optional, enterprise)* Uncomment the Vertex AI / Workload Identity Federation block in `.github/workflows/gemini-review.yml` to route calls through Google Cloud Vertex AI instead of an API key.
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.

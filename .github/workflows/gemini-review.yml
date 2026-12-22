@@ -1,0 +1,252 @@
+name: Gemini PR Review
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+    # Add `synchronize` above if you also want automatic re-reviews on every push.
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: gemini-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Automated PR Review
+    if: >-
+      github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    # Read-only on git contents — bot can comment, never push.
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+
+    steps:
+      - name: Checkout repository (no persisted credentials)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare review context from base branch
+        id: prepare
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          VAR_GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: |
+          set -euo pipefail
+
+          # Always read config and review instructions from the PR's target (base) branch
+          # so a PR modifying review.md or config.json is still reviewed under the base version.
+          git show "origin/${BASE_REF}:.github/gemini/config.json" > /tmp/gemini-config.json 2>/dev/null || \
+            echo '{"default":{"model":"gemini-2.5-pro","prompt":".github/gemini/prompts/review.md","max_diff_bytes":200000},"teams":{}}' > /tmp/gemini-config.json
+
+          # Match branch naming `<TICKET>-<slug>` against `teams` overrides in config.json.
+          TICKET_KEY=$(printf '%s' "$HEAD_REF" | sed -n 's/^\([A-Za-z][A-Za-z0-9]*\)-.*/\1/p' | tr '[:lower:]' '[:upper:]')
+
+          DEFAULT_MODEL=$(jq -r '.default.model // "gemini-2.5-pro"' /tmp/gemini-config.json)
+          TEAM_MODEL=$(jq -r --arg key "$TICKET_KEY" '.teams[$key].model // empty' /tmp/gemini-config.json)
+          MODEL="${VAR_GEMINI_MODEL:-${TEAM_MODEL:-$DEFAULT_MODEL}}"
+
+          DEFAULT_PROMPT_PATH=$(jq -r '.default.prompt // ".github/gemini/prompts/review.md"' /tmp/gemini-config.json)
+          TEAM_PROMPT_PATH=$(jq -r --arg key "$TICKET_KEY" '.teams[$key].prompt // empty' /tmp/gemini-config.json)
+          PROMPT_PATH="${TEAM_PROMPT_PATH:-$DEFAULT_PROMPT_PATH}"
+
+          MAX_DIFF_BYTES=$(jq -r '.default.max_diff_bytes // 200000' /tmp/gemini-config.json)
+
+          # Repo-root review.md on the base branch overrides the default prompt.
+          if git cat-file -e "origin/${BASE_REF}:review.md" 2>/dev/null; then
+            INSTRUCTIONS=$(git show "origin/${BASE_REF}:review.md")
+            INSTRUCTIONS_SOURCE="review.md@${BASE_REF}"
+          elif git cat-file -e "origin/${BASE_REF}:${PROMPT_PATH}" 2>/dev/null; then
+            INSTRUCTIONS=$(git show "origin/${BASE_REF}:${PROMPT_PATH}")
+            INSTRUCTIONS_SOURCE="${PROMPT_PATH}@${BASE_REF}"
+          else
+            INSTRUCTIONS="Review this pull request diff for bugs, security issues, type safety, and maintainability."
+            INSTRUCTIONS_SOURCE="built-in fallback"
+          fi
+
+          git diff "origin/${BASE_REF}...HEAD" > /tmp/pr-full.diff
+          DIFF_BYTES=$(wc -c < /tmp/pr-full.diff | tr -d ' ')
+          if [ "$DIFF_BYTES" -gt "$MAX_DIFF_BYTES" ]; then
+            head -c "$MAX_DIFF_BYTES" /tmp/pr-full.diff > /tmp/pr.diff
+            printf '\n\n[Diff truncated at %s bytes (original size: %s bytes)]\n' "$MAX_DIFF_BYTES" "$DIFF_BYTES" >> /tmp/pr.diff
+          else
+            cp /tmp/pr-full.diff /tmp/pr.diff
+          fi
+
+          DELIM="EOF_$(date +%s%N)"
+          {
+            echo "model=${MODEL}"
+            echo "instructions_source=${INSTRUCTIONS_SOURCE}"
+            echo "prompt<<${DELIM}"
+            printf '%s\n\n' "$INSTRUCTIONS"
+            printf '## Pull Request Context\n'
+            printf -- '- **Title:** %s\n' "$PR_TITLE"
+            printf -- '- **Branch:** `%s` -> `%s`\n' "$HEAD_REF" "$BASE_REF"
+            if [ -n "$TICKET_KEY" ]; then
+              printf -- '- **Ticket Key:** `%s`\n' "$TICKET_KEY"
+            fi
+            if [ -n "$PR_BODY" ]; then
+              printf '\n### Description\n%s\n' "$PR_BODY"
+            fi
+            printf '\n## Git Diff\n```diff\n'
+            cat /tmp/pr.diff
+            printf '\n```\n\n'
+            printf 'Respond with markdown review comments only. Do not edit any files.\n'
+            echo "${DELIM}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Gemini CLI review
+        id: gemini_review
+        uses: google-github-actions/run-gemini-cli@v0
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: ${{ steps.prepare.outputs.model }}
+          prompt: ${{ steps.prepare.outputs.prompt }}
+          # Enterprise Vertex AI option (mirrors calling through Vertex AI instead of an API key):
+          # use_vertex_ai: 'true'
+          # gcp_workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          # gcp_project_id: ${{ vars.GCP_PROJECT_ID }}
+          # gcp_location: ${{ vars.GCP_LOCATION }}
+          # gcp_service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Post review comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MODEL: ${{ steps.prepare.outputs.model }}
+          INSTRUCTIONS_SOURCE: ${{ steps.prepare.outputs.instructions_source }}
+          REVIEW_BODY: ${{ steps.gemini_review.outputs.summary }}
+        run: |
+          set -euo pipefail
+          {
+            printf '### Gemini AI Review\n'
+            printf '_Model: `%s` · Instructions: `%s` · Read-only_\n\n' "$MODEL" "$INSTRUCTIONS_SOURCE"
+            printf '%s\n' "$REVIEW_BODY"
+          } > /tmp/review-comment.md
+          gh pr comment "$PR_NUMBER" --body-file /tmp/review-comment.md
+
+  mention:
+    name: Respond to @gemini-review
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request != null &&
+      github.event.comment.user.type != 'Bot' &&
+      contains(github.event.comment.body, '@gemini-review') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    # Read-only on git contents — suggests only, never pushes.
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+
+    steps:
+      - name: Checkout repository (no persisted credentials)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare thread context from PR base branch
+        id: prepare
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          VAR_GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: |
+          set -euo pipefail
+
+          PR_JSON=$(gh pr view "$PR_NUMBER" --json baseRefName,headRefName,headRefOid,title,isCrossRepository)
+          IS_FORK=$(printf '%s' "$PR_JSON" | jq -r '.isCrossRepository')
+          BASE_REF=$(printf '%s' "$PR_JSON" | jq -r '.baseRefName')
+          HEAD_REF=$(printf '%s' "$PR_JSON" | jq -r '.headRefName')
+          HEAD_SHA=$(printf '%s' "$PR_JSON" | jq -r '.headRefOid')
+          PR_TITLE=$(printf '%s' "$PR_JSON" | jq -r '.title')
+
+          git fetch origin "$BASE_REF"
+          if [ "$IS_FORK" = "true" ]; then
+            git fetch origin "pull/${PR_NUMBER}/head"
+            TARGET_REF="FETCH_HEAD"
+          else
+            git fetch origin "$HEAD_SHA"
+            TARGET_REF="$HEAD_SHA"
+          fi
+
+          git show "origin/${BASE_REF}:.github/gemini/config.json" > /tmp/gemini-config.json 2>/dev/null || \
+            echo '{"default":{"model":"gemini-2.5-pro","prompt":".github/gemini/prompts/review.md","max_diff_bytes":200000},"teams":{}}' > /tmp/gemini-config.json
+
+          TICKET_KEY=$(printf '%s' "$HEAD_REF" | sed -n 's/^\([A-Za-z][A-Za-z0-9]*\)-.*/\1/p' | tr '[:lower:]' '[:upper:]')
+          DEFAULT_MODEL=$(jq -r '.default.model // "gemini-2.5-pro"' /tmp/gemini-config.json)
+          TEAM_MODEL=$(jq -r --arg key "$TICKET_KEY" '.teams[$key].model // empty' /tmp/gemini-config.json)
+          MODEL="${VAR_GEMINI_MODEL:-${TEAM_MODEL:-$DEFAULT_MODEL}}"
+          MAX_DIFF_BYTES=$(jq -r '.default.max_diff_bytes // 200000' /tmp/gemini-config.json)
+
+          if git cat-file -e "origin/${BASE_REF}:review.md" 2>/dev/null; then
+            INSTRUCTIONS=$(git show "origin/${BASE_REF}:review.md")
+          else
+            INSTRUCTIONS="You are a helpful, read-only AI code reviewer."
+          fi
+
+          git diff "origin/${BASE_REF}...${TARGET_REF}" > /tmp/pr-full.diff
+          DIFF_BYTES=$(wc -c < /tmp/pr-full.diff | tr -d ' ')
+          if [ "$DIFF_BYTES" -gt "$MAX_DIFF_BYTES" ]; then
+            head -c "$MAX_DIFF_BYTES" /tmp/pr-full.diff > /tmp/pr.diff
+            printf '\n\n[Diff truncated at %s bytes (original size: %s bytes)]\n' "$MAX_DIFF_BYTES" "$DIFF_BYTES" >> /tmp/pr.diff
+          else
+            cp /tmp/pr-full.diff /tmp/pr.diff
+          fi
+
+          DELIM="EOF_$(date +%s%N)"
+          {
+            echo "model=${MODEL}"
+            echo "prompt<<${DELIM}"
+            printf '%s\n\n' "$INSTRUCTIONS"
+            printf 'You were mentioned with `@gemini-review` on PR #%s ("%s", `%s` -> `%s`).\n' "$PR_NUMBER" "$PR_TITLE" "$HEAD_REF" "$BASE_REF"
+            printf 'Answer the comment below concisely with suggestions only. Never modify files or claim you can push commits.\n\n'
+            printf '### Comment\n%s\n\n' "$COMMENT_BODY"
+            printf '### PR Diff\n```diff\n'
+            cat /tmp/pr.diff
+            printf '\n```\n'
+            echo "${DELIM}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Gemini CLI reply
+        id: gemini_reply
+        uses: google-github-actions/run-gemini-cli@v0
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: ${{ steps.prepare.outputs.model }}
+          prompt: ${{ steps.prepare.outputs.prompt }}
+          # Enterprise Vertex AI option:
+          # use_vertex_ai: 'true'
+          # gcp_workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          # gcp_project_id: ${{ vars.GCP_PROJECT_ID }}
+          # gcp_location: ${{ vars.GCP_LOCATION }}
+          # gcp_service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Post reply comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          MODEL: ${{ steps.prepare.outputs.model }}
+          REPLY_BODY: ${{ steps.gemini_reply.outputs.summary }}
+        run: |
+          set -euo pipefail
+          {
+            printf '### Gemini AI Reply\n'
+            printf '_Model: `%s` · Read-only (suggestions only)_\n\n' "$MODEL"
+            printf '%s\n' "$REPLY_BODY"
+          } > /tmp/reply-comment.md
+          gh pr comment "$PR_NUMBER" --body-file /tmp/reply-comment.md

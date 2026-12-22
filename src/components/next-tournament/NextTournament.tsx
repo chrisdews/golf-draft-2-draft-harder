@@ -1,53 +1,10 @@
+import { getActivePgaTours, getNextTournament } from "../../lib/golfData";
 import { store } from "../../store";
 import { setNextTournament } from "../../store/tournamentListSlice";
-import { NextTournamentDetail, Tour } from "../../types/tournamentList";
-
-interface ActivePgaTourResponse {
-  activePgaTour: Tour[];
-  isMock?: boolean;
-}
-
-interface NextTournamentResponse {
-  nextTournamentDetail?: NextTournamentDetail;
-  isMock?: boolean;
-}
-
-function getBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-}
-
-async function fetchActivePgaTour(): Promise<ActivePgaTourResponse> {
-  const res = await fetch(`${getBaseUrl()}/rapidapi/active-pga-tour`, {
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    // This will activate the closest `error.js` Error Boundary
-    throw new Error("Failed to fetch tournaments list");
-  }
-  return res.json();
-}
-
-async function fetchNextTournament(
-  activePgaTour: Tour
-): Promise<NextTournamentResponse> {
-  const params = new URLSearchParams({
-    tourId: activePgaTour.tour_id,
-    seasonId: activePgaTour.season_id,
-  });
-  const res = await fetch(
-    `${getBaseUrl()}/rapidapi/next-tournament?${params.toString()}`,
-    { cache: "no-store" }
-  );
-  if (!res.ok) {
-    // This will activate the closest `error.js` Error Boundary // need to implement these
-    throw new Error("Failed to fetch next tournament");
-  }
-  return res.json();
-}
 
 // server side
 export default async function NextTournament() {
-  const { activePgaTour } = await fetchActivePgaTour();
+  const { activePgaTour } = await getActivePgaTours();
   const primaryTour = activePgaTour?.[0];
 
   if (!primaryTour) {
@@ -58,8 +15,10 @@ export default async function NextTournament() {
     );
   }
 
-  const { nextTournamentDetail, isMock } =
-    await fetchNextTournament(primaryTour);
+  const { nextTournamentDetail, isMock } = await getNextTournament(
+    primaryTour.tour_id,
+    primaryTour.season_id
+  );
 
   if (nextTournamentDetail) {
     store.dispatch(setNextTournament(nextTournamentDetail));

@@ -1,49 +1,19 @@
 import { NextResponse } from "next/server";
-import { mockActivePgaTours } from "@/lib/mockGolfData";
-import { Tour } from "@/types/tournamentList";
+import { getActivePgaTours, GolfApiError } from "@/lib/golfData";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const apiKey = process.env.NEXT_PUBLIC_API_KEY;
-
-  if (!apiKey) {
-    return NextResponse.json({ activePgaTour: mockActivePgaTours, isMock: true });
-  }
-
   try {
-    const res = await fetch(
-      "https://golf-leaderboard-data.p.rapidapi.com/tours",
-      {
-        method: "GET",
-        headers: {
-          "x-rapidapi-key": apiKey,
-          "x-rapidapi-host": "golf-leaderboard-data.p.rapidapi.com",
-        },
-      }
-    );
-
-    if (!res.ok) {
+    const result = await getActivePgaTours();
+    return NextResponse.json(result);
+  } catch (error) {
+    if (error instanceof GolfApiError) {
       return NextResponse.json(
-        { error: `Upstream RapidAPI error (${res.status})` },
-        { status: 502 }
+        { error: error.message },
+        { status: error.status }
       );
     }
-
-    const data = await res.json();
-    const results: Tour[] = Array.isArray(data?.results) ? data.results : [];
-
-    const activePgaTour = results.filter(
-      (tour) => tour.tour_name?.includes("PGA") && tour.active
-    );
-
-    if (activePgaTour.length === 0) {
-      return NextResponse.json(
-        { error: "Internal Server Error - No Active PGA Tournament" },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({ activePgaTour, isMock: false });
-  } catch {
     return NextResponse.json(
       { error: "Internal Server Error - active PGA tour" },
       { status: 500 }

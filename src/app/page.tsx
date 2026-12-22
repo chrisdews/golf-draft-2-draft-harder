@@ -3,6 +3,8 @@ import PrimaryButton from "@/components/primary-button/PrimaryButton";
 import NextTournament from "@/components/next-tournament/NextTournament";
 import NextTournamentAiImage from "@/components/ai-generated-image/NextTournamentAiImage";
 
+export const dynamic = "force-dynamic";
+
 export default async function Home() {
   return (
     <main className="flex h-[85vh] flex-col items-center gap-2 p-4 max-w-7xl m-auto">

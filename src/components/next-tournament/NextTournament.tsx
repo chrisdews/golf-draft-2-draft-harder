@@ -1,43 +1,28 @@
+import { getActivePgaTours, getNextTournament } from "../../lib/golfData";
 import { store } from "../../store";
 import { setNextTournament } from "../../store/tournamentListSlice";
 
-interface Tour {
-  tour_id: string;
-  tour_name: string;
-  season_id: string;
-  active: number;
-}
-
-async function fetchActivePgaTour(): Promise<any> {
-  const res = await fetch("http://localhost:3000/rapidapi/active-pga-tour");
-  if (!res.ok) {
-    // This will activate the closest `error.js` Error Boundary
-    throw new Error("Failed to fetch tournaments list");
-  }
-  return res.json();
-}
-
-async function fetchNextTournament(activePgaTour: Tour): Promise<any> {
-  const params = new URLSearchParams({
-    tourId: activePgaTour.tour_id,
-    seasonId: activePgaTour.season_id,
-  });
-  const res = await fetch(
-    "http://localhost:3000/rapidapi/next-tournament?" + params.toString()
-  );
-  if (!res.ok) {
-    // This will activate the closest `error.js` Error Boundary // need to implement these
-    throw new Error("Failed to fetch tournaments list");
-  }
-  return res.json();
-}
-
 // server side
 export default async function NextTournament() {
-  const { activePgaTour } = await fetchActivePgaTour();
-  const { nextTournamentDetail } = await fetchNextTournament(activePgaTour[0]);
+  const { activePgaTour } = await getActivePgaTours();
+  const primaryTour = activePgaTour?.[0];
 
-  store.dispatch(setNextTournament(nextTournamentDetail));
+  if (!primaryTour) {
+    return (
+      <div className="flex flex-col w-full">
+        <p className="text-sm text-gray-500">No active PGA tour found.</p>
+      </div>
+    );
+  }
+
+  const { nextTournamentDetail, isMock } = await getNextTournament(
+    primaryTour.tour_id,
+    primaryTour.season_id
+  );
+
+  if (nextTournamentDetail) {
+    store.dispatch(setNextTournament(nextTournamentDetail));
+  }
   const nextTournamentDetailFromState =
     store.getState().tournamentList.nextTournamentDetail;
 
@@ -52,6 +37,11 @@ export default async function NextTournament() {
       <h3 className="font-bold">{name}</h3>
       <h4>{course}</h4>
       <h5>{country}</h5>
+      {isMock && (
+        <span className="mt-1 inline-block w-fit rounded bg-yellow-100 px-2 py-0.5 text-xs text-yellow-800">
+          Mock data (no API key configured)
+        </span>
+      )}
     </div>
   );
 }

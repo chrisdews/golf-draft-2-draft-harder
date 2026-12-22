@@ -1,30 +1,22 @@
 import { NextResponse } from "next/server";
+import { getActivePgaTours, GolfApiError } from "@/lib/golfData";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const res = await fetch(
-    `https://golf-leaderboard-data.p.rapidapi.com/tours`,
-    {
-      method: "GET",
-      headers: {
-        "x-rapidapi-key": process.env.NEXT_PUBLIC_API_KEY as string,
-        "x-rapidapi-host": "golf-leaderboard-data.p.rapidapi.com",
-      },
+  try {
+    const result = await getActivePgaTours();
+    return NextResponse.json(result);
+  } catch (error) {
+    if (error instanceof GolfApiError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status }
+      );
     }
-  );
-
-  const data = await res.json();
-
-  const activePgaTour = data?.results?.filter(
-    (tour: { tour_name: string | string[]; active: number }) =>
-      tour.tour_name.includes("PGA") && tour.active
-  );
-
-  if (activePgaTour.length === 0) {
     return NextResponse.json(
-      { error: "Internal Server Error - No Active PGA Tournament" },
+      { error: "Internal Server Error - active PGA tour" },
       { status: 500 }
     );
   }
-
-  return NextResponse.json({ activePgaTour });
 }

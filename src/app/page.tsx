@@ -1,7 +1,7 @@
-import TourSelection from "@/components/tour-selection/TourSelection";
 import PrimaryButton from "@/components/primary-button/PrimaryButton";
 import NextTournament from "@/components/next-tournament/NextTournament";
 import NextTournamentAiImage from "@/components/ai-generated-image/NextTournamentAiImage";
+import SignInBanner from "@/components/sign-in-banner/SignInBanner";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,7 @@ export default async function Home() {
         <NextTournament />
         <NextTournamentAiImage />
       </span>
+      <SignInBanner />
       <span className="flex ">
         <PrimaryButton
           path={"/create"}
